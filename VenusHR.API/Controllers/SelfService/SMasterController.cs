@@ -32,7 +32,14 @@ namespace VenusHR.API.Controllers.SelfService
         {
             try
             {
-                var Result = _Master.GetAllRequestTypes();
+                var employeeId = int.TryParse(User.FindFirst("EmployeeId")?.Value, out var id) ? id : 0;
+                if (employeeId <= 0)
+                {
+                    var unauthorizedMsg = Lang == 1 ? "تعذر تحديد المستخدم الحالي" : "Unable to identify the current user";
+                    return Unauthorized(ApiResponse<object>.Fail(unauthorizedMsg));
+                }
+
+                var Result = _Master.GetAllRequestTypes(employeeId);
 
                 if (Result is GeneralOutputClass<object> output)
                 {

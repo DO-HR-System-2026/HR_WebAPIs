@@ -66,59 +66,186 @@ namespace VenusHR.Infrastructure.Presistence.SelfService
             Result = new GeneralOutputClass<object>();
             try
             {
-                if (Lang == 1)
-                {
-                    Result.ResultObject = from SS_RequestActions in _context.SS_RequestActions
+                var vacationFormCodes = new[] { "SS_0011", "SS_0012", "SS_0013", "SS_0018" };
+                const string excuseFormCode = "SS_0014";
 
-                                          join Hrs_Employees in _context.Hrs_Employees
-                                          on SS_RequestActions.EmployeeId equals Hrs_Employees.id
-                                          join SS_RequestTypes in _context.SS_RequestTypes
-                                          on SS_RequestActions.FormCode equals SS_RequestTypes.RequestCode
-                                          join SS_VFollowup in _context.SS_VFollowup
-                                          on new { RequestSerial = SS_RequestActions.RequestSerial, FormCode = SS_RequestActions.FormCode }
-                                          equals new { RequestSerial = SS_VFollowup.ID, FormCode = SS_VFollowup.FormCode }
-                                           join SS_UserActions in _context.SS_UserActions
-                                          on SS_RequestActions.ActionId equals SS_UserActions.Id into _U
-                                          from x in _U.DefaultIfEmpty()
-                                          where (SS_RequestActions.Ss_EmployeeId == SSEmployeeID && SS_RequestActions.Seen != true)
-                                          select new
-                                          {
-                                              RequestID=SS_RequestActions.ActionSerial,
-                                              employeeId = Hrs_Employees.id,
-                                              RequestType = SS_RequestTypes.RequestArbName,
-                                              FormCode = SS_RequestTypes.RequestCode,
-                                               RequestCode = SS_RequestActions.RequestSerial,
-                                              ConfigID = SS_RequestActions.ConfigId,
-                                              RequestDate = SS_VFollowup.RequestDate.ToString("yyyy-MM-dd"),
-                                              EmployeeName = Hrs_Employees.ArbName + " " + Hrs_Employees.FatherArbName + " " + Hrs_Employees.GrandArbName + " " + Hrs_Employees.FamilyArbName,
-                                           };
-                    
-                }
-                else
-                {
-                    Result.ResultObject = from SS_RequestActions in _context.SS_RequestActions
+                var pendingActions = (
+                    from ra in _context.SS_RequestActions
+                    join emp in _context.Hrs_Employees on ra.EmployeeId equals emp.id
+                    join rt in _context.SS_RequestTypes on ra.FormCode equals rt.RequestCode
+                    where ra.Ss_EmployeeId == SSEmployeeID && ra.Seen != true
+                    select new
+                    {
+                        configID = ra.ConfigId,
+                        employeeId = ra.EmployeeId,
+                        requestSerial = ra.RequestSerial,
+                        actionSerial = ra.ActionSerial,
+                        formCode = ra.FormCode,
+                        requestTypeArb = rt.RequestArbName,
+                        requestTypeEng = rt.RequestEngName,
+                        employeeNameArb = emp.ArbName + " " + emp.FatherArbName + " " + emp.GrandArbName + " " + emp.FamilyArbName,
+                        employeeNameEng = emp.EngName + " " + emp.FatherEngName + " " + emp.GrandEngName + " " + emp.FamilyEngName
+                    }
+                ).ToList();
 
-                                          join Hrs_Employees in _context.Hrs_Employees
-                                              on SS_RequestActions.EmployeeId equals Hrs_Employees.id
-                                          join SS_RequestTypes in _context.SS_RequestTypes
-                                          on SS_RequestActions.FormCode equals SS_RequestTypes.RequestCode
-                                          join SS_VFollowup in _context.SS_VFollowup
-                                          on new { RequestSerial = SS_RequestActions.RequestSerial, FormCode = SS_RequestActions.FormCode }
-                                          equals new { RequestSerial = SS_VFollowup.ID, FormCode = SS_VFollowup.FormCode }
-                                           join SS_UserActions in _context.SS_UserActions
-                                          on SS_RequestActions.ActionId equals SS_UserActions.Id into _U
-                                          from x in _U.DefaultIfEmpty()
-                                          where (SS_RequestActions.Ss_EmployeeId == SSEmployeeID && SS_RequestActions.Seen != true)
-                                          select new {
-                                              RequestID = SS_RequestActions.ActionSerial,
-                                              employeeId = Hrs_Employees.id,
-                                              RequestType = SS_RequestTypes.RequestArbName,
-                                              FormCode = SS_RequestTypes.RequestCode,
-                                              RequestCode = SS_RequestActions.RequestSerial,
-                                              ConfigID = SS_RequestActions.ConfigId,
-                                              RequestDate = SS_VFollowup.RequestDate.ToString("yyyy-MM-dd"),
-                                              EmployeeName = Hrs_Employees.EngName + " " + Hrs_Employees.FatherEngName + " " + Hrs_Employees.GrandEngName + " " + Hrs_Employees.FamilyEngName };
+                if (!pendingActions.Any())
+                {
+                    Result.ResultObject = new List<object>();
+                    Result.ErrorCode = 1;
+                    Result.ErrorMessage = "";
+                    return Result;
                 }
+
+                var requestSerials = pendingActions.Select(p => p.requestSerial).Distinct().ToList();
+                var formCodes = pendingActions.Select(p => p.formCode).Distinct().ToList();
+
+                var vacationIds = pendingActions
+                    .Where(p => vacationFormCodes.Contains(p.formCode))
+                    .Select(p => p.requestSerial)
+                    .Distinct()
+                    .ToList();
+
+                var excuseIds = pendingActions
+                    .Where(p => p.formCode == excuseFormCode)
+                    .Select(p => p.requestSerial)
+                    .Distinct()
+                    .ToList();
+
+                var vacations = _context.SS_VacationRequest
+                    .Where(v => vacationIds.Contains(v.ID))
+                    .Select(v => new
+                    {
+                        v.ID,
+                        v.Code,
+                        v.RequestDate,
+                        v.StartDate,
+                        v.EndDate,
+                        v.NoOfDays,
+                        v.Remarks
+                    })
+                    .ToList()
+                    .ToDictionary(v => v.ID);
+
+                var excuses = _context.SS_ExecuseRequest
+                    .Where(e => excuseIds.Contains(e.Id))
+                    .Select(e => new
+                    {
+                        e.Id,
+                        e.Code,
+                        e.RequestDate,
+                        e.ExecuseType,
+                        e.ExecuseReason,
+                        e.ExecuseDate,
+                        e.ExecuseTime,
+                        e.ExecuseShift,
+                        e.ExecuseRemarks
+                    })
+                    .ToList()
+                    .ToDictionary(e => e.Id);
+
+                var followups = _context.SS_VFollowup
+                    .Where(f => requestSerials.Contains(f.ID) && formCodes.Contains(f.FormCode))
+                    .Select(f => new { f.ID, f.FormCode, f.RequestDate, f.RequestSerial })
+                    .ToList();
+
+                var requestActions = (
+                    from ra in _context.SS_RequestActions
+                    join emp in _context.Hrs_Employees on ra.Ss_EmployeeId equals emp.id
+                    join ua in _context.SS_UserActions on ra.ActionId equals ua.Id into uaGroup
+                    from ua in uaGroup.DefaultIfEmpty()
+                    where requestSerials.Contains(ra.RequestSerial)
+                          && formCodes.Contains(ra.FormCode)
+                          && (ra.IsHidden == null || ra.IsHidden == false)
+                    orderby ra.ActionSerial
+                    select new
+                    {
+                        ra.RequestSerial,
+                        ra.FormCode,
+                        actionSerial = ra.ActionSerial,
+                        nameArb = emp.ArbName + " " + emp.FatherArbName + " " + emp.GrandArbName + " " + emp.FamilyArbName,
+                        nameEng = emp.EngName + " " + emp.FatherEngName + " " + emp.GrandEngName + " " + emp.FamilyEngName,
+                        ra.ActionId,
+                        actionArb = ua.ActionAraName,
+                        actionEng = ua.ActionEngName,
+                        actionDate = ra.ActionDate,
+                        approvedDays = ra.ConfirmedNoOfdays,
+                        actionRemarks = ra.ActionRemarks
+                    }
+                ).AsEnumerable()
+                .Select(a => new
+                {
+                    a.RequestSerial,
+                    a.FormCode,
+                    a.actionSerial,
+                    name = Lang == 1 ? a.nameArb : a.nameEng,
+                    action = a.ActionId == null
+                        ? "Pending ..."
+                        : (Lang == 1 ? a.actionArb : a.actionEng) ?? "Pending ...",
+                    a.actionDate,
+                    a.approvedDays,
+                    a.actionRemarks
+                })
+                .ToList();
+
+                Result.ResultObject = pendingActions.Select(p =>
+                {
+                    vacations.TryGetValue(p.requestSerial, out var vacation);
+                    excuses.TryGetValue(p.requestSerial, out var excuse);
+                    var followup = followups.FirstOrDefault(f => f.ID == p.requestSerial && f.FormCode == p.formCode);
+
+                    var isVacation = vacationFormCodes.Contains(p.formCode) && vacation != null;
+                    var isExcuse = p.formCode == excuseFormCode && excuse != null;
+
+                    DateTime? requestDate = isVacation ? vacation.RequestDate
+                        : isExcuse ? excuse.RequestDate
+                        : followup?.RequestDate;
+
+                    string? requestCode = isVacation ? vacation.Code
+                        : isExcuse ? excuse.Code
+                        : followup?.RequestSerial;
+
+                    return new
+                    {
+                        configID = p.configID,
+                        employeeId = p.employeeId,
+                        requestSerial = p.requestSerial,
+                        requestCode,
+                        requestDate = requestDate.HasValue ? requestDate.Value.ToString("yyyy-MM-dd") : null,
+                        execuseType = isExcuse ? excuse.ExecuseType : null,
+                        execuseReason = isExcuse ? excuse.ExecuseReason : null,
+                        actionSerial = p.actionSerial,
+                        execuseDate = isExcuse ? excuse.ExecuseDate.ToString("yyyy-MM-dd") : null,
+                        execuseTime = isExcuse ? excuse.ExecuseTime : null,
+                        execuseShift = isExcuse ? excuse.ExecuseShift : null,
+                        execuseRemarks = isExcuse ? excuse.ExecuseRemarks : null,
+                        remarks = isVacation ? vacation.Remarks : null,
+                        employeeName = Lang == 1 ? p.employeeNameArb : p.employeeNameEng,
+                        startDate = isVacation ? vacation.StartDate.ToString("yyyy-MM-dd") : null,
+                        endDate = isVacation ? vacation.EndDate.ToString("yyyy-MM-dd") : null,
+                        fromDate = isVacation ? vacation.StartDate.ToString("yyyy-MM-dd") : null,
+                        toDate = isVacation ? vacation.EndDate.ToString("yyyy-MM-dd") : null,
+                        noOfDays = isVacation ? (int?)vacation.NoOfDays : null,
+                        vacationDays = isVacation ? (int?)vacation.NoOfDays : null,
+                        formCode = p.formCode,
+                        requestType = Lang == 1 ? p.requestTypeArb : p.requestTypeEng,
+                        requestActions = requestActions
+                            .Where(a => a.RequestSerial == p.requestSerial && a.FormCode == p.formCode)
+                            .Select((a, index) => new
+                            {
+                                index = index + 1,
+                                actionSerial = a.actionSerial,
+                                name = a.name,
+                                action = a.action,
+                                actionDate = a.actionDate.HasValue ? a.actionDate.Value.ToString("yyyy-MM-dd") : null,
+                                approvedDays = a.approvedDays,
+                                actionRemarks = a.actionRemarks
+                            })
+                            .ToList()
+                    };
+                }).ToList();
+
+                Result.ErrorCode = 1;
+                Result.ErrorMessage = "";
             }
             catch (Exception ex)
             {
@@ -127,18 +254,115 @@ namespace VenusHR.Infrastructure.Presistence.SelfService
                 Result.ErrorMessage = ex.Message;
             }
 
-            Result.ErrorCode = 1;
-            Result.ErrorMessage ="";
             return Result;
         }
 
 
-        public object GetAllRequestTypes()
+        public object GetAllRequestTypes(int employeeId)
         {
             Result = new GeneralOutputClass<object>();
             try
             {
-                Result.ResultObject = _context.SS_RequestTypes.Select(H => new { H.RequestCode, H.RequestArbName, H.RequestEngName,H.NoOfTimes,H.TimesPeriodPerMonth,H.AutoSerialAttach,H.RequiredAttach });
+                if (employeeId <= 0)
+                {
+                    Result.ErrorCode = 0;
+                    Result.ErrorMessage = "employeeId must be greater than zero";
+                    return Result;
+                }
+
+                var connection = _context.Database.GetDbConnection();
+                if (connection.State != ConnectionState.Open)
+                    connection.Open();
+
+                int? userId;
+                using (var userCommand = connection.CreateCommand())
+                {
+                    userCommand.CommandText = @"
+                        SELECT TOP 1 ID
+                        FROM Sys_Users
+                        WHERE RelEmployee = @EmployeeId
+                          AND CancelDate IS NULL
+                        ORDER BY ID";
+                    userCommand.Parameters.Add(new SqlParameter("@EmployeeId", employeeId));
+                    var userResult = userCommand.ExecuteScalar();
+                    userId = userResult == null || userResult == DBNull.Value
+                        ? null
+                        : Convert.ToInt32(userResult);
+                }
+
+                if (!userId.HasValue || userId.Value <= 0)
+                {
+                    Result.ResultObject = new List<object>();
+                    Result.ErrorCode = 1;
+                    Result.ErrorMessage = "No system user linked to this employee";
+                    return Result;
+                }
+
+                int? groupId;
+                using (var groupCommand = connection.CreateCommand())
+                {
+                    groupCommand.CommandText = @"
+                        SELECT TOP 1 GroupID
+                        FROM sys_GroupsUsers
+                        WHERE UserID = @UserId
+                          AND CancelDate IS NULL
+                        ORDER BY ID";
+                    groupCommand.Parameters.Add(new SqlParameter("@UserId", userId.Value));
+                    var groupResult = groupCommand.ExecuteScalar();
+                    groupId = groupResult == null || groupResult == DBNull.Value
+                        ? null
+                        : Convert.ToInt32(groupResult);
+                }
+
+                var requestTypes = new List<object>();
+                using (var command = connection.CreateCommand())
+                {
+                    command.CommandText = @"
+                        SELECT DISTINCT
+                            rt.RequestCode,
+                            rt.RequestArbName,
+                            rt.RequestEngName,
+                            rt.NoOfTimes,
+                            rt.TimesPeriodPerMonth,
+                            rt.AutoSerialAttach,
+                            rt.RequiredAttach
+                        FROM SS_RequestTypes rt
+                        INNER JOIN sys_Forms f
+                            ON f.Code = rt.RequestCode
+                           AND f.CancelDate IS NULL
+                        INNER JOIN sys_FormsPermissions fp
+                            ON fp.FormID = f.ID
+                           AND fp.CancelDate IS NULL
+                        WHERE ISNULL(rt.NotActive, 0) = 0
+                          AND (
+                                fp.UserID = @UserId
+                                OR (@GroupId IS NOT NULL AND fp.GroupID = @GroupId)
+                              )
+                          AND (
+                                ISNULL(fp.AllowView, 0) = 1
+                                OR ISNULL(fp.AllowAdd, 0) = 1
+                              )
+                        ORDER BY rt.RequestCode";
+                    command.Parameters.Add(new SqlParameter("@UserId", userId.Value));
+                    command.Parameters.Add(new SqlParameter("@GroupId", (object?)groupId ?? DBNull.Value));
+
+                    using var reader = command.ExecuteReader();
+                    while (reader.Read())
+                    {
+                        requestTypes.Add(new
+                        {
+                            RequestCode = reader["RequestCode"] == DBNull.Value ? null : Convert.ToString(reader["RequestCode"]),
+                            RequestArbName = reader["RequestArbName"] == DBNull.Value ? null : Convert.ToString(reader["RequestArbName"]),
+                            RequestEngName = reader["RequestEngName"] == DBNull.Value ? null : Convert.ToString(reader["RequestEngName"]),
+                            NoOfTimes = reader["NoOfTimes"] == DBNull.Value ? (int?)null : Convert.ToInt32(reader["NoOfTimes"]),
+                            TimesPeriodPerMonth = reader["TimesPeriodPerMonth"] == DBNull.Value ? (int?)null : Convert.ToInt32(reader["TimesPeriodPerMonth"]),
+                            AutoSerialAttach = reader["AutoSerialAttach"] == DBNull.Value ? (bool?)null : Convert.ToBoolean(reader["AutoSerialAttach"]),
+                            RequiredAttach = reader["RequiredAttach"] == DBNull.Value ? (bool?)null : Convert.ToBoolean(reader["RequiredAttach"])
+                        });
+                    }
+                }
+
+                Result.ResultObject = requestTypes;
                 Result.ErrorCode = 1;
             }
             catch (Exception ex)
@@ -1126,11 +1350,12 @@ namespace VenusHR.Infrastructure.Presistence.SelfService
                 .OrderBy(a => a.CheckingDatetime)
                 .ToList();
 
-            var firstRecord = todayRecords.FirstOrDefault(a => a.CheckType?.ToUpper() == "IN") ?? todayRecords.FirstOrDefault();
-            var lastRecord = todayRecords.LastOrDefault(a => a.CheckType?.ToUpper() == "OUT") ?? todayRecords.LastOrDefault();
+            // Rely on CheckType only — never infer In/Out from punch order
+            var firstRecord = todayRecords.FirstOrDefault(a => IsCheckIn(a.CheckType));
+            var lastRecord = todayRecords.LastOrDefault(a => IsCheckOut(a.CheckType));
 
             TimeSpan? workingHours = null;
-            if (firstRecord != null && lastRecord != null && firstRecord != lastRecord)
+            if (firstRecord != null && lastRecord != null && lastRecord.CheckingDatetime > firstRecord.CheckingDatetime)
             {
                 workingHours = lastRecord.CheckingDatetime - firstRecord.CheckingDatetime;
             }
@@ -1148,7 +1373,7 @@ namespace VenusHR.Infrastructure.Presistence.SelfService
                     Device = firstRecord.DeviceModel,
                     Location = $"{firstRecord.Latitude:F4}, {firstRecord.Longitude:F4}"
                 } : null,
-                CheckOut = lastRecord != null && lastRecord != firstRecord ? new
+                CheckOut = lastRecord != null ? new
                 {
                     Time = lastRecord.CheckingDatetime.ToString("HH:mm:ss"),
                     Type = lastRecord.CheckType,
@@ -1789,11 +2014,20 @@ namespace VenusHR.Infrastructure.Presistence.SelfService
             return result == null || result == DBNull.Value ? 0 : Convert.ToInt32(result);
         }
 
+        private static bool IsCheckIn(string? checkType) =>
+            string.Equals(checkType?.Trim(), "IN", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(checkType?.Trim(), "I", StringComparison.OrdinalIgnoreCase);
+
+        private static bool IsCheckOut(string? checkType) =>
+            string.Equals(checkType?.Trim(), "OUT", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(checkType?.Trim(), "O", StringComparison.OrdinalIgnoreCase);
+
         private string GetDayStatus(VenusHR.Core.Master.Hrs_Mobile_Attendance checkIn, VenusHR.Core.Master.Hrs_Mobile_Attendance checkOut)
         {
             if (checkIn == null && checkOut == null)
                 return "Absent";
-            else if (checkIn != null && checkOut != null && checkIn != checkOut)
+            else if (checkIn != null && checkOut != null
+                     && checkOut.CheckingDatetime > checkIn.CheckingDatetime)
                 return "Present";
             else if (checkIn != null || checkOut != null)
                 return "Partial";

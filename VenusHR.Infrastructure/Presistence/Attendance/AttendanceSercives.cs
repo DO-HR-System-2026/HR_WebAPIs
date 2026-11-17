@@ -38,21 +38,12 @@ namespace VenusHR.Infrastructure.Presistence.Attendance
                     return Result;
                 }
 
-                if (string.IsNullOrWhiteSpace(DeviceID))
-                {
-                    Result.ErrorMessage = (Lang == 1) ? "معرف الجهاز مطلوب" : "Device ID is required";
-                    Result.ErrorCode = 0;
-                    return Result;
-                }
+                var incomingMac = !string.IsNullOrWhiteSpace(macAddress) ? macAddress.Trim() :
+                                  !string.IsNullOrWhiteSpace(DeviceID) ? DeviceID.Trim() : null;
 
-                var incomingDeviceId = DeviceID.Trim();
-                if (IsDeviceIdUsedByAnotherEmployee(EmployeeID, incomingDeviceId))
+                if (!string.IsNullOrWhiteSpace(incomingMac))
                 {
-                    Result.ErrorMessage = (Lang == 1)
-                        ? "هذا الجهاز مستخدم لموظف آخر"
-                        : "This device is used for another employee";
-                    Result.ErrorCode = 0;
-                    return Result;
+                    SetEmployeeMacAddress(EmployeeID, incomingMac);
                 }
 
                  // Get location from hrs_LocationGeoPoints (employee-specific geo points)
@@ -362,21 +353,13 @@ namespace VenusHR.Infrastructure.Presistence.Attendance
                 {
                     var dayRecords = dayGroup.OrderBy(a => a.CheckingDatetime).ToList();
 
-                     var firstRecord = dayRecords.FirstOrDefault(a =>
-                        a.CheckType?.ToUpper() == "IN");
-
-                     var lastRecord = dayRecords.LastOrDefault(a =>
-                        a.CheckType?.ToUpper() == "OUT");
-
-                     if (firstRecord == null)
-                        firstRecord = dayRecords.FirstOrDefault();
-
-                    if (lastRecord == null)
-                        lastRecord = dayRecords.LastOrDefault();
+                    // Rely on CheckType only — never infer In/Out from punch order
+                    var firstRecord = dayRecords.FirstOrDefault(a => IsCheckIn(a.CheckType));
+                    var lastRecord = dayRecords.LastOrDefault(a => IsCheckOut(a.CheckType));
 
                     // حساب ساعات العمل
                     TimeSpan? workingHours = null;
-                    if (firstRecord != null && lastRecord != null && firstRecord != lastRecord)
+                    if (firstRecord != null && lastRecord != null && lastRecord.CheckingDatetime > firstRecord.CheckingDatetime)
                     {
                         workingHours = lastRecord.CheckingDatetime - firstRecord.CheckingDatetime;
                     }
@@ -394,7 +377,7 @@ namespace VenusHR.Infrastructure.Presistence.Attendance
                             Device = firstRecord.DeviceModel,
                             Location = $"{firstRecord.Latitude:F4}, {firstRecord.Longitude:F4}"
                         } : null,
-                        CheckOut = lastRecord != null && lastRecord != firstRecord ? new
+                        CheckOut = lastRecord != null ? new
                         {
                             Time = lastRecord.CheckingDatetime.ToString("HH:mm:ss"),
                             Type = lastRecord.CheckType,
@@ -813,23 +796,22 @@ namespace VenusHR.Infrastructure.Presistence.Attendance
                             continue;
                         }
 
-                        var firstIn = dayRecords.FirstOrDefault(r =>
-                                          string.Equals(r.CheckType?.Trim(), "IN", StringComparison.OrdinalIgnoreCase))
-                                      ?? dayRecords.FirstOrDefault();
-                        var lastOut = dayRecords.LastOrDefault(r =>
-                            string.Equals(r.CheckType?.Trim(), "OUT", StringComparison.OrdinalIgnoreCase));
+                        var firstIn = dayRecords.FirstOrDefault(r => IsCheckIn(r.CheckType));
+                        var lastOut = dayRecords.LastOrDefault(r => IsCheckOut(r.CheckType));
 
                         if (firstIn != null && lastOut != null && lastOut.CheckingDatetime > firstIn.CheckingDatetime)
                         {
                             completed++;
                             totalMinutes += (long)(lastOut.CheckingDatetime - firstIn.CheckingDatetime).TotalMinutes;
                         }
-                        else if (firstIn != null)
+                        else if (firstIn != null || lastOut != null)
                         {
+                            // IN without OUT, or OUT without IN
                             missingCheckout++;
                         }
                         else
                         {
+                            // Unknown/empty CheckType — do not infer In/Out from punch order
                             noMovement++;
                         }
                     }
@@ -1071,11 +1053,8 @@ namespace VenusHR.Infrastructure.Presistence.Attendance
                     }
                     else
                     {
-                        var firstIn = dayRecords.FirstOrDefault(r =>
-                                          string.Equals(r.CheckType?.Trim(), "IN", StringComparison.OrdinalIgnoreCase))
-                                      ?? dayRecords.FirstOrDefault();
-                        var lastOut = dayRecords.LastOrDefault(r =>
-                            string.Equals(r.CheckType?.Trim(), "OUT", StringComparison.OrdinalIgnoreCase));
+                        var firstIn = dayRecords.FirstOrDefault(r => IsCheckIn(r.CheckType));
+                        var lastOut = dayRecords.LastOrDefault(r => IsCheckOut(r.CheckType));
 
                         if (firstIn != null)
                         {
@@ -1083,10 +1062,14 @@ namespace VenusHR.Infrastructure.Presistence.Attendance
                             firstCheckIn = FormatTime12(firstIn.CheckingDatetime, Lang);
                         }
 
-                        if (firstIn != null && lastOut != null && lastOut.CheckingDatetime > firstIn.CheckingDatetime)
+                        if (lastOut != null)
                         {
                             lastCheckOut24 = lastOut.CheckingDatetime.ToString("HH:mm");
                             lastCheckOut = FormatTime12(lastOut.CheckingDatetime, Lang);
+                        }
+
+                        if (firstIn != null && lastOut != null && lastOut.CheckingDatetime > firstIn.CheckingDatetime)
+                        {
                             var spanMinutes = (long)(lastOut.CheckingDatetime - firstIn.CheckingDatetime).TotalMinutes;
                             durationMinutes = spanMinutes;
                             duration = FormatDuration(spanMinutes);
@@ -1111,6 +1094,13 @@ namespace VenusHR.Infrastructure.Presistence.Attendance
                             status = "MissingCheckout";
                             statusText = Lang == 1 ? "دون انصراف" : "Missing checkout";
                         }
+                        else if (lastOut != null)
+                        {
+                            // Check-Out without Check-In — still show OUT by type, not by order
+                            if (!isWeeklyRest) missingCheckoutDays++;
+                            status = "MissingCheckIn";
+                            statusText = Lang == 1 ? "دون حضور" : "Missing check-in";
+                        }
                         else if (isWeeklyRest)
                         {
                             status = "WeeklyRest";
@@ -1118,6 +1108,7 @@ namespace VenusHR.Infrastructure.Presistence.Attendance
                         }
                         else
                         {
+                            // Unknown/empty CheckType — do not infer In/Out from punch order
                             noMovementDays++;
                             status = "NoMovement";
                             statusText = Lang == 1 ? "لا توجد حركات" : "No movements";
@@ -1246,11 +1237,9 @@ namespace VenusHR.Infrastructure.Presistence.Attendance
                 punches.TryGetValue(t.id, out var records);
                 records ??= new();
 
-                var firstIn = records.FirstOrDefault(r => string.Equals(r.CheckType?.Trim(), "IN", StringComparison.OrdinalIgnoreCase))
-                              ?? records.FirstOrDefault();
-                var lastRecord = records.LastOrDefault();
-                bool isCheckedOut = lastRecord != null
-                    && string.Equals(lastRecord.CheckType?.Trim(), "OUT", StringComparison.OrdinalIgnoreCase);
+                var firstIn = records.FirstOrDefault(r => IsCheckIn(r.CheckType));
+                var lastOut = records.LastOrDefault(r => IsCheckOut(r.CheckType));
+                bool isCheckedOut = lastOut != null;
 
                 string status = firstIn == null ? "NotCheckedIn" : isCheckedOut ? "CheckedOut" : "AtWork";
 
@@ -1265,7 +1254,7 @@ namespace VenusHR.Infrastructure.Presistence.Attendance
                     DepartmentCode = t.DepartmentCode,
                     Department = Lang == 1 ? t.DepartmentArbName : t.DepartmentEngName,
                     FirstCheckIn = firstIn?.CheckingDatetime.ToString("HH:mm"),
-                    LastCheckOut = isCheckedOut ? lastRecord!.CheckingDatetime.ToString("HH:mm") : null,
+                    LastCheckOut = lastOut?.CheckingDatetime.ToString("HH:mm"),
                     Status = status,
                     StatusText = status switch
                     {
@@ -1305,6 +1294,14 @@ namespace VenusHR.Infrastructure.Presistence.Attendance
             return (schedule.DefultStartTime.Value.TimeOfDay, schedule.PerDailyDelaying ?? 0);
         }
 
+        private static bool IsCheckIn(string? checkType) =>
+            string.Equals(checkType?.Trim(), "IN", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(checkType?.Trim(), "I", StringComparison.OrdinalIgnoreCase);
+
+        private static bool IsCheckOut(string? checkType) =>
+            string.Equals(checkType?.Trim(), "OUT", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(checkType?.Trim(), "O", StringComparison.OrdinalIgnoreCase);
+
         private static string GetDayStatus(
             Hrs_Mobile_Attendance checkIn,
             Hrs_Mobile_Attendance checkOut,
@@ -1313,7 +1310,8 @@ namespace VenusHR.Infrastructure.Presistence.Attendance
         {
             if (checkIn == null && checkOut == null)
                 return "Absent";
-            else if (checkIn != null && checkOut != null && checkIn != checkOut)
+            else if (checkIn != null && checkOut != null
+                     && checkOut.CheckingDatetime > checkIn.CheckingDatetime)
             {
                 if (expectedStartTime.HasValue)
                 {
@@ -1367,14 +1365,12 @@ namespace VenusHR.Infrastructure.Presistence.Attendance
                     return Result;
                 }
 
-                var deviceId = GetEmployeeDeviceId(EmployeeID);
-
                 Result.ResultObject = new
                 {
                     EmployeeID = employee.id,
                     EmployeeCode = employee.Code,
-                    DeviceID = deviceId,
-                    IsDeviceRegistered = !string.IsNullOrWhiteSpace(deviceId)
+                    MacAddress = employee.MacAddress,
+                    IsDeviceRegistered = !string.IsNullOrWhiteSpace(employee.MacAddress)
                 };
                 Result.ErrorMessage = (Lang == 1) ? "تم جلب بيانات الجهاز بنجاح" : "Device info retrieved successfully";
                 Result.ErrorCode = 1;
@@ -1388,14 +1384,14 @@ namespace VenusHR.Infrastructure.Presistence.Attendance
             return Result;
         }
 
-        public object ChangeDevice(int EmployeeID, string DeviceID, int Lang)
+        public object ChangeDevice(int EmployeeID, string MacAddress, int Lang)
         {
             Result = new GeneralOutputClass<object>();
             try
             {
-                if (string.IsNullOrWhiteSpace(DeviceID))
+                if (string.IsNullOrWhiteSpace(MacAddress))
                 {
-                    Result.ErrorMessage = (Lang == 1) ? "معرف الجهاز مطلوب" : "Device ID is required";
+                    Result.ErrorMessage = (Lang == 1) ? "عنوان MAC مطلوب" : "MAC Address is required";
                     Result.ErrorCode = 0;
                     return Result;
                 }
@@ -1408,25 +1404,24 @@ namespace VenusHR.Infrastructure.Presistence.Attendance
                     return Result;
                 }
 
-                var previousDeviceId = GetEmployeeDeviceId(EmployeeID);
-                var newDeviceId = DeviceID.Trim();
-                if (IsDeviceIdUsedByAnotherEmployee(EmployeeID, newDeviceId))
+                var previousMac = employee.MacAddress;
+                var newMac = MacAddress.Trim();
+                if (IsMacAddressUsedByAnotherEmployee(EmployeeID, newMac))
                 {
-                    Result.ErrorMessage = (Lang == 1)
-                        ? "هذا الجهاز مستخدم لموظف آخر"
-                        : "This device is used for another employee";
-                    Result.ErrorCode = 0;
-                    return Result;
+                    //Result.ErrorMessage = (Lang == 1)
+                    //    ? "هذا الجهاز مستخدم لموظف آخر"
+                    //    : "This device is used for another employee";
+                    //Result.ErrorCode = 0;
+                    //return Result;
                 }
-
-                SetEmployeeDeviceId(EmployeeID, newDeviceId);
+                SetEmployeeMacAddress(EmployeeID, newMac);
 
                 Result.ResultObject = new
                 {
                     EmployeeID = employee.id,
                     EmployeeCode = employee.Code,
-                    PreviousDeviceID = previousDeviceId,
-                    NewDeviceID = newDeviceId
+                    PreviousMacAddress = previousMac,
+                    NewMacAddress = newMac
                 };
                 Result.ErrorMessage = (Lang == 1) ? "تم تغيير الجهاز بنجاح" : "Device changed successfully";
                 Result.ErrorCode = 1;
@@ -1453,14 +1448,14 @@ namespace VenusHR.Infrastructure.Presistence.Attendance
                     return Result;
                 }
 
-                var previousDeviceId = GetEmployeeDeviceId(EmployeeID);
-                SetEmployeeDeviceId(EmployeeID, null);
+                var previousMac = employee.MacAddress;
+                SetEmployeeMacAddress(EmployeeID, null);
 
                 Result.ResultObject = new
                 {
                     EmployeeID = employee.id,
                     EmployeeCode = employee.Code,
-                    ClearedDeviceID = previousDeviceId
+                    ClearedMacAddress = previousMac
                 };
                 Result.ErrorMessage = (Lang == 1) ? "تم إلغاء تسجيل الجهاز بنجاح" : "Device registration cleared successfully";
                 Result.ErrorCode = 1;
@@ -1577,27 +1572,18 @@ namespace VenusHR.Infrastructure.Presistence.Attendance
                 .ToList();
         }
 
-        private string? GetEmployeeDeviceId(int employeeId)
+        private bool IsMacAddressUsedByAnotherEmployee(int employeeId, string macAddress)
         {
-            return _context.Hrs_Mobile_Attendance
-                .Where(a => a.EmployeeID == employeeId && a.DeviceID != null && a.DeviceID != "")
-                .OrderByDescending(a => a.CheckingDatetime)
-                .Select(a => a.DeviceID)
-                .FirstOrDefault();
+            return _context.Hrs_Employees.Any(e =>
+                e.id != employeeId &&
+                e.MacAddress != null &&
+                e.MacAddress.ToLower() == macAddress.ToLower());
         }
 
-        private bool IsDeviceIdUsedByAnotherEmployee(int employeeId, string deviceId)
-        {
-            return _context.Hrs_Mobile_Attendance.Any(a =>
-                a.EmployeeID != employeeId &&
-                a.DeviceID != null &&
-                a.DeviceID.ToLower() == deviceId.ToLower());
-        }
-
-        private void SetEmployeeDeviceId(int employeeId, string? deviceId)
+        private void SetEmployeeMacAddress(int employeeId, string? macAddress)
         {
             _context.Database.ExecuteSqlInterpolated(
-                $"UPDATE Hrs_Mobile_Attendance SET DeviceID = {deviceId} WHERE EmployeeID = {employeeId}");
+                $"UPDATE Hrs_Employees SET MacAddress = {macAddress} WHERE id = {employeeId}");
         }
 
          private double CalculateDistance(double lat1, double lon1, double lat2, double lon2)

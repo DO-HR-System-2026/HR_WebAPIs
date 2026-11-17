@@ -42,7 +42,7 @@ namespace VenusHR.Infrastructure.Presistence.SelfService
                 {
                     Result.ResultObject = from SS_VacationRequest in _context.SS_VacationRequest
                                           join Hrs_Employees in _context.Hrs_Employees
-                                          on SS_VacationRequest.AlternativeUser equals Hrs_Employees.id
+                                          on SS_VacationRequest.AlternativeUser equals Hrs_Employees.id.ToString()
 
                                           where (SS_VacationRequest.EmployeeID == EmpID)
                                           select new { SS_VacationRequest.EmployeeID, RequestSerial = SS_VacationRequest.Code, SS_VacationRequest.RequestDate, SS_VacationRequest.StartDate, SS_VacationRequest.EndDate, SS_VacationRequest.NoOfDays, SS_VacationRequest.TotalBalance, AlternativeUserID = SS_VacationRequest.AlternativeUser, AlternativeUser = Hrs_Employees.ArbName + " " + Hrs_Employees.FatherArbName + " " + Hrs_Employees.GrandArbName + " " + Hrs_Employees.FamilyArbName };
@@ -51,7 +51,7 @@ namespace VenusHR.Infrastructure.Presistence.SelfService
                 {
                     Result.ResultObject = from SS_VacationRequest in _context.SS_VacationRequest
                                           join Hrs_Employees in _context.Hrs_Employees
-                                          on SS_VacationRequest.AlternativeUser equals Hrs_Employees.id
+                                          on SS_VacationRequest.AlternativeUser equals Hrs_Employees.id.ToString()
                                           where (SS_VacationRequest.EmployeeID == EmpID)
                                           select new { SS_VacationRequest.EmployeeID, RequestSerial = SS_VacationRequest.Code, SS_VacationRequest.RequestDate, SS_VacationRequest.StartDate, SS_VacationRequest.EndDate, SS_VacationRequest.NoOfDays, SS_VacationRequest.TotalBalance, AlternativeUserID = SS_VacationRequest.AlternativeUser, AlternativeUser = Hrs_Employees.EngName + " " + Hrs_Employees.FatherEngName + " " + Hrs_Employees.GrandEngName + " " + Hrs_Employees.FamilyEngName };
                 }
@@ -79,7 +79,7 @@ namespace VenusHR.Infrastructure.Presistence.SelfService
                 {
                   Result.ResultObject = from SS_VacationRequest in _context.SS_VacationRequest
                                         join Hrs_Employees in _context.Hrs_Employees
-                                        on SS_VacationRequest.AlternativeUser equals Hrs_Employees.id
+                                        on SS_VacationRequest.AlternativeUser equals Hrs_Employees.id.ToString()
                                         where (SS_VacationRequest.ID == RequestSerial)
                                         select new { SS_VacationRequest.EmployeeID, Requestid = SS_VacationRequest.ID, RequestSerial = SS_VacationRequest.Code, SS_VacationRequest.RequestDate, SS_VacationRequest.StartDate, SS_VacationRequest.EndDate, SS_VacationRequest.NoOfDays, SS_VacationRequest.TotalBalance, AlternativeUserID =SS_VacationRequest.AlternativeUser, AlternativeUser = Hrs_Employees.ArbName + " " + Hrs_Employees.FatherArbName + " " + Hrs_Employees.GrandArbName + " " + Hrs_Employees.FamilyArbName };
                 }
@@ -87,7 +87,7 @@ namespace VenusHR.Infrastructure.Presistence.SelfService
                 {
                     Result.ResultObject = from SS_VacationRequest in _context.SS_VacationRequest
                                           join Hrs_Employees in _context.Hrs_Employees
-                                          on SS_VacationRequest.AlternativeUser equals Hrs_Employees.id
+                                          on SS_VacationRequest.AlternativeUser equals Hrs_Employees.id.ToString()
                                           where (SS_VacationRequest.ID == RequestSerial)
                                           select new { SS_VacationRequest.EmployeeID, Requestid = SS_VacationRequest.ID, RequestSerial = SS_VacationRequest.Code, SS_VacationRequest.RequestDate, SS_VacationRequest.StartDate, SS_VacationRequest.EndDate, SS_VacationRequest.NoOfDays, SS_VacationRequest.TotalBalance, AlternativeUserID = SS_VacationRequest.AlternativeUser, AlternativeUser = Hrs_Employees.EngName + " " + Hrs_Employees.FatherEngName + " " + Hrs_Employees.GrandEngName + " " + Hrs_Employees.FamilyEngName };
                 }

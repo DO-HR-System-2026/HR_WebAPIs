@@ -116,9 +116,14 @@ public static class SelfServiceEndpoints
     // =========== Master Methods (من SMaster Controller) ===========
 
     private static async Task<IResult> GetAllRequestTypes(
+        HttpContext httpContext,
         [FromServices] IMaster service)
     {
-        var result = service.GetAllRequestTypes();
+        var employeeId = int.TryParse(httpContext.User.FindFirst("EmployeeId")?.Value, out var id) ? id : 0;
+        if (employeeId <= 0)
+            return Results.Unauthorized();
+
+        var result = service.GetAllRequestTypes(employeeId);
         return Results.Ok(result);
     }
 

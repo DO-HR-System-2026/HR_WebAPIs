@@ -10,7 +10,7 @@ namespace VenusHR.Application.Common.Interfaces.SelfService
 {
     public  interface IMaster
     {
-        object GetAllRequestTypes();
+        object GetAllRequestTypes(int employeeId);
         object GetAllEmployees(int Lang);
         object GetEmployeeByID(int employeeId,int Lang);
         object GetUserNotificationCount(string employeeId);

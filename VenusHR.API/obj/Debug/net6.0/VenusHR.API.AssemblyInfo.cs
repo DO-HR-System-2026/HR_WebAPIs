@@ -14,7 +14,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("VenusHR.API")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+ab5ba6323b5efe56e449f2046ddb67cc3de7166f")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+207e4c4111590c1ad4fba2a0233fe90e0e92c2a5")]
 [assembly: System.Reflection.AssemblyProductAttribute("VenusHR.API")]
 [assembly: System.Reflection.AssemblyTitleAttribute("VenusHR.API")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]
